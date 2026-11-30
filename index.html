@@ -89,10 +89,35 @@ button:disabled{opacity:.4;cursor:default}
   .mt-nav a[aria-current="page"]{color:#fff;border-bottom-color:#e0a526}
   .mt-nav a:focus-visible{outline:3px solid #e0a526;outline-offset:2px;border-radius:2px}
   @media(max-width:640px){.mt-nav-in{padding:0 14px;gap:6px 16px}.mt-nav-name{display:none}}
+
+  /* Work-account sign-in screen */
+  .gate{position:fixed;inset:46px 0 0 0;z-index:3000;background:var(--bg);display:grid;place-items:center;padding:32px 20px;text-align:center}
+  .gate-box{max-width:420px;display:grid;gap:14px;justify-items:center}
+  .gate-box>div{display:grid;gap:14px;justify-items:center}
+  .gate h1{font-size:28px}
+  .gate p{margin:0;color:var(--mute)}
+  .gate .small{font-size:14px}
+  .gate button.primary{padding:0 22px;min-height:44px}
 </style>
 </head>
 <body>
-<nav class="mt-nav" aria-label="Marketing tools"><div class="mt-nav-in" style="max-width:none;padding:0 max(3vw,14px)"><span class="mt-nav-name">Marketing tools</span><a href="https://script.google.com/macros/s/AKfycbzMDf2G6V9Kl318wst7kKOur2nYn7tm6x2h8Iw1iKgsIEzN3c-5J0Ej6nvgndvyUmpr/exec" target="_top">Weekly Picker</a><a href="https://script.google.com/macros/s/AKfycbzMDf2G6V9Kl318wst7kKOur2nYn7tm6x2h8Iw1iKgsIEzN3c-5J0Ej6nvgndvyUmpr/exec?page=results" target="_top">Results</a><a href="https://eloveland-bit.github.io/gbp-photo-map/" target="_top">Photo Map</a><a href="https://eloveland-bit.github.io/photo-blur/" target="_top" aria-current="page">Photo Blur</a></div></nav>
+<nav class="mt-nav" aria-label="Marketing tools"><div class="mt-nav-in" style="max-width:none;padding:0 max(3vw,14px)"><span class="mt-nav-name">Marketing tools</span><a href="https://script.google.com/macros/s/AKfycbz3-k94xAgXgVBgWkQCM483yMdFG3kvtuhpJfN67l8cIgmXdymKoIfSyGEhNyzgy8n5vA/exec" target="_top">Weekly Picker</a><a href="https://script.google.com/macros/s/AKfycbz3-k94xAgXgVBgWkQCM483yMdFG3kvtuhpJfN67l8cIgmXdymKoIfSyGEhNyzgy8n5vA/exec?page=results" target="_top">Results</a><a href="https://eloveland-bit.github.io/gbp-photo-map/" target="_top">Photo Map</a><a href="https://eloveland-bit.github.io/photo-blur/" target="_top" aria-current="page">Photo Blur</a></div></nav>
+<div class="gate" id="gate">
+  <div class="gate-box">
+    <div id="g-check"><h1>Checking your account…</h1></div>
+    <div id="g-signin" hidden>
+      <h1>Sign in to continue</h1>
+      <p>This tool is for the Mosquito Squad, Lawn Squad, and New Age Lights team. Sign in with the Google account that uses your @mosquitosquadplus.com email.</p>
+      <button class="primary" id="g-btn">Sign in with Google</button>
+      <p class="small">No Google account for your work email yet? Go to <a href="https://accounts.google.com/signup" target="_blank" rel="noopener">accounts.google.com/signup</a>, choose &ldquo;Use my current email address instead,&rdquo; and enter your work email.</p>
+    </div>
+    <div id="g-blocked" hidden>
+      <h1>Work account required</h1>
+      <p>You signed in as <strong id="g-email"></strong>. This tool only works with @mosquitosquadplus.com accounts.</p>
+      <button class="primary" id="g-switch">Use a different account</button>
+    </div>
+  </div>
+</div>
 <header class="bar">
   <h1>Photo Privacy Blur</h1>
   <p>Runs in your browser. Photos are not uploaded anywhere.</p>
@@ -151,6 +176,66 @@ button:disabled{opacity:.4;cursor:default}
 </main>
 <nav class="strip" id="strip" aria-label="Photos in this batch"></nav>
 
+<script>
+/* Work-account sign-in. Asks Google only for the person's email address (no Drive or Sheets access).
+   A verified company sign-in is remembered on this device for 30 days. */
+(function () {
+  var CLIENT_ID = '788046954081-1ojin1jscuit4vujd76qcinm3hjsgiq4.apps.googleusercontent.com';
+  var DOMAIN = 'mosquitosquadplus.com', KEY = 'ppb-signin', DAYS = 30;
+  var $ = function (id) { return document.getElementById(id); };
+  function show(which) {
+    ['g-check', 'g-signin', 'g-blocked'].forEach(function (id) { $(id).hidden = id !== which; });
+    $('gate').hidden = false;
+  }
+  try {
+    var saved = JSON.parse(localStorage.getItem(KEY) || 'null');
+    if (saved && saved.email && Date.now() - saved.at < DAYS * 864e5) { $('gate').hidden = true; return; }
+  } catch (e) {}
+  show('g-check');
+
+  var client = null;
+  function signIn(prompt) {
+    if (!client) { show('g-signin'); return; }
+    client.requestAccessToken({ prompt: prompt });
+  }
+  async function verify(token) {
+    show('g-check');
+    var info = null;
+    try {
+      var r = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', { headers: { Authorization: 'Bearer ' + token } });
+      if (r.ok) info = await r.json();
+    } catch (e) {}
+    var email = ((info && info.email) || '').toLowerCase();
+    try { google.accounts.oauth2.revoke(token, function () {}); } catch (e) {}   // the token was only needed to read the email
+    if (info && info.email_verified === true && email.slice(-(DOMAIN.length + 1)) === '@' + DOMAIN) {
+      try { localStorage.setItem(KEY, JSON.stringify({ email: email, at: Date.now() })); } catch (e) {}
+      $('gate').hidden = true;
+      return;
+    }
+    $('g-email').textContent = email || 'a non-company account';
+    show('g-blocked');
+  }
+  $('g-btn').onclick = function () { signIn('select_account'); };
+  $('g-switch').onclick = function () { signIn('select_account'); };
+
+  var s = document.createElement('script');
+  s.src = 'https://accounts.google.com/gsi/client';
+  s.onload = function () {
+    client = google.accounts.oauth2.initTokenClient({
+      client_id: CLIENT_ID,
+      scope: 'openid email',
+      callback: function (resp) {
+        if (resp.error || !resp.access_token) { show('g-signin'); return; }
+        verify(resp.access_token);
+      },
+      error_callback: function () { show('g-signin'); }
+    });
+    show('g-signin');
+  };
+  s.onerror = function () { show('g-signin'); };
+  document.head.appendChild(s);
+})();
+</script>
 <script type="module">
 {
 const $ = id => document.getElementById(id);
